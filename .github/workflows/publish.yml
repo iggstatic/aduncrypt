@@ -147,9 +147,16 @@ jobs:
 
           echo "🌐 Testing DNS resolution chain through AdGuard Home (port 53)..."
           drill_in() { docker exec aduncrypt-test drill "$@"; }
-          for port in 53 5053 5353; do
-            addr=$(drill_in -p "$port" google.com @127.0.0.1 A | awk '/^google\.com\./ && $4=="A" {print $5; exit}')
-            [ -n "$addr" ] || { echo "❌ No answer on port $port"; docker logs aduncrypt-test; exit 1; }
+          # "healthy" only covers the setup wizard at this point. dnscrypt-proxy may
+          # still be fetching its server lists, so retry, starting from the upstream end.
+          deadline=$((SECONDS + 120))
+          for port in 5353 5053 53; do
+            while :; do
+              addr=$(drill_in -p "$port" google.com @127.0.0.1 A | awk '/^google\.com\./ && $4=="A" && !a {a=$5} END {print a}') || true
+              [ -n "$addr" ] && break
+              [ "$SECONDS" -lt "$deadline" ] || { echo "❌ No answer on port $port"; docker logs aduncrypt-test; exit 1; }
+              sleep 2
+            done
             echo "✅ Port $port responding → $addr"
           done
 
