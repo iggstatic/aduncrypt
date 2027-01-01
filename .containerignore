@@ -14,7 +14,7 @@ compose.yaml
 .gitignore
 README.md
 *.md
-LICENSE*
+LICENCE*
 CHANGELOG*
 CONTRIBUTING*
 
