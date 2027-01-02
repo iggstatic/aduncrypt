@@ -1,4 +1,4 @@
-name: Build and Publish to GHCR
+name: Build and Publish
 
 on:
   push:
@@ -30,49 +30,24 @@ env:
 
 permissions:
   contents: read
-  packages: write
-  security-events: write
 
 jobs:
-  build-and-push:
+  test:
+    name: 🧪 Build & smoke test
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
     steps:
-      - name: Checkout repository
+      - name: 📥 Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-
-      - name: Set up Docker Buildx
+      - name: 🛠️ Set up Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Extract AGH version from Containerfile
-        id: extract-version
-        run: |
-          VERSION=$(grep -oP '(?<=AGH_VER=)\S+' Containerfile)
-          echo "Extracted AGH version: $VERSION"
-          echo "AGH_VERSION=$VERSION" >> "$GITHUB_OUTPUT"
-
-      - name: Extract metadata
-        id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          tags: |
-            type=raw,value=${{ steps.extract-version.outputs.AGH_VERSION }},enable={{is_default_branch}}
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=ref,event=branch
-            type=ref,event=pr
-            type=sha,prefix={{branch}}-
-          labels: |
-            org.opencontainers.image.title=AdUnCrypt
-            org.opencontainers.image.description=Privacy-focused DNS stack with AdGuard Home, Unbound, and DNSCrypt-proxy
-            org.opencontainers.image.vendor=${{ github.repository_owner }}
-            org.opencontainers.image.licenses=GPL-3.0-only
-
-      - name: Build for testing
+      - name: 🏗️ Build test image
         id: build-test
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -86,7 +61,7 @@ jobs:
             type=gha,scope=${{ github.ref_name }}
           cache-to: type=gha,mode=max,scope=${{ github.ref_name }}
 
-      - name: Run Trivy vulnerability scanner
+      - name: 🛡️ Trivy scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: test-image:latest
@@ -94,7 +69,7 @@ jobs:
           output: trivy-results.sarif
         continue-on-error: true
 
-      - name: Functionality test
+      - name: 💨 Smoke test
         timeout-minutes: 10
         env:
           AGH_USER: admin
@@ -179,16 +154,65 @@ jobs:
           docker stop aduncrypt-test
           echo "🎉 All tests passed! DNS privacy stack is working correctly."
 
-      - name: Log in to GitHub Container Registry
+      - name: 📤 Upload scan results
         if: github.event_name != 'pull_request'
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-results.sarif
+        continue-on-error: true
+
+  publish:
+    name: 🚀 Publish to GHCR
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 🛠️ Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: 🛠️ Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: 📋 Read AGH version
+        id: extract-version
+        run: |
+          VERSION=$(grep -oP '(?<=AGH_VER=)\S+' Containerfile)
+          echo "Extracted AGH version: $VERSION"
+          echo "AGH_VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: 🏷️ Compute tags and labels
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=${{ steps.extract-version.outputs.AGH_VERSION }},enable={{is_default_branch}}
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=branch
+            type=ref,event=pr
+            type=sha,prefix={{branch}}-
+          labels: |
+            org.opencontainers.image.title=AdUnCrypt
+            org.opencontainers.image.description=Privacy-focused DNS stack with AdGuard Home, Unbound, and DNSCrypt-proxy
+            org.opencontainers.image.vendor=${{ github.repository_owner }}
+            org.opencontainers.image.licenses=GPL-3.0-only
+
+      - name: 🔐 Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push multi-arch
-        if: github.event_name != 'pull_request'
+      - name: 🚀 Build and push multi-arch
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -204,23 +228,14 @@ jobs:
           provenance: true
           sbom: true
 
-      - name: Upload security scan results
-        if: github.event_name != 'pull_request'
-        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
-        with:
-          sarif_file: trivy-results.sarif
-        continue-on-error: true
-
-      - name: Verify published image
-        if: github.event_name != 'pull_request'
+      - name: 📋 Published tags
         run: |
           echo "🚀 Image published successfully!"
           echo "📦 Tags: ${{ steps.meta.outputs.tags }}"
           echo "🏷️ AGH Version: ${{ steps.extract-version.outputs.AGH_VERSION }}"
           echo "🔗 Registry: https://github.com/${{ github.repository_owner }}/pkgs/container/${{ github.event.repository.name }}"
 
-      - name: Clean up old container versions
-        if: github.event_name != 'pull_request'
+      - name: 🧹 Clean up old versions
         uses: actions/delete-package-versions@e5bc658cc4c965c472efe991f8beea3981499c55 # v5.0.0
         with:
           package-name: "aduncrypt"
