@@ -11,21 +11,22 @@ permissions:
 
 jobs:
   update-version:
+    name: ⬆️ Update AdGuard Home
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: 📥 Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Get current AGH version from Containerfile
+      - name: 📋 Read current AGH version
         id: current
         run: |
           CURRENT_VERSION=$(grep -oP '(?<=AGH_VER=)\S+' Containerfile)
           echo "CURRENT_VERSION=$CURRENT_VERSION" >> "$GITHUB_OUTPUT"
           echo "Current AdGuard Home version: $CURRENT_VERSION"
 
-      - name: Get latest AGH version
+      - name: 🔍 Find latest AGH version
         id: latest
         run: |
           LATEST=$(curl -sSf https://api.github.com/repos/AdguardTeam/AdGuardHome/releases/latest | jq -r '.tag_name')
@@ -37,7 +38,7 @@ jobs:
           echo "LATEST_VERSION=$LATEST" >> "$GITHUB_OUTPUT"
           echo "Latest AdGuard Home version: $LATEST"
 
-      - name: Check if update is needed
+      - name: 🔎 Check if update is needed
         id: check
         env:
           CURRENT_VERSION: ${{ steps.current.outputs.CURRENT_VERSION }}
@@ -51,7 +52,7 @@ jobs:
             echo "ℹ️  No update needed, already on latest version: $CURRENT_VERSION"
           fi
 
-      - name: Update Containerfile and README
+      - name: ✏️ Update Containerfile and README
         if: steps.check.outputs.UPDATE_NEEDED == 'true'
         env:
           CURRENT_VERSION: ${{ steps.current.outputs.CURRENT_VERSION }}
@@ -68,7 +69,7 @@ jobs:
           grep "AGH_VER=" Containerfile
           grep "AdGuard.*Home.*badge" README.md
 
-      - name: Create Pull Request
+      - name: 🔀 Create pull request
         if: steps.check.outputs.UPDATE_NEEDED == 'true'
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
