@@ -8,7 +8,7 @@
 ![Privacy](https://img.shields.io/badge/Privacy-ODoH%20Enabled-green)
 ![Platform](https://img.shields.io/badge/Platform-Raspberry%20Pi%20Ready-orange)
 
-A containerized DNS privacy solution combining [AdGuard Home](https://github.com/AdguardTeam/AdGuardHome), [Unbound](https://nlnetlabs.nl/projects/unbound/about/), and [DNSCrypt-proxy](https://github.com/DNSCrypt/dnscrypt-proxy) for enhanced privacy and ad-blocking. This project was inspired by [AdGuard-WireGuard-Unbound-DNScrypt](https://github.com/trinib/AdGuard-WireGuard-Unbound-DNScrypt). The goal is to streamline the original multi-step manual installation into a single, easy-to-deploy container while maintaining compatibility with standard AdGuard Home volume mappings.
+A containerized DNS privacy solution combining [AdGuard Home](https://github.com/AdguardTeam/AdGuardHome), [Unbound](https://nlnetlabs.nl/projects/unbound/about/), and [DNSCrypt-proxy](https://github.com/DNSCrypt/dnscrypt-proxy) for enhanced privacy and ad-blocking. This project was inspired by [AdGuard-WireGuard-Unbound-DNScrypt](https://github.com/trinib/AdGuard-WireGuard-Unbound-DNScrypt). The goal is to streamline the original multi-step manual installation into a single, easy-to-deploy container.
 
 ## ✨ Features
 
@@ -28,24 +28,18 @@ Install Podman, plus `curl` to fetch the service file and `dig` for testing:
 sudo apt install dnsutils curl podman
 ```
 
-AdUnCrypt runs as a systemd user service through [Podman Quadlet](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html), which needs Podman 4.4 or later (`podman --version`). Debian 13 and Raspberry Pi OS Trixie ship a recent enough version. On an older Podman, on Docker, or on a host without systemd, see [Alternative: Docker or Compose](#alternative-docker-or-compose).
+AdUnCrypt runs as a systemd user service through [Podman Quadlet](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html), which needs Podman 4.4 or later (`podman --version`). Debian 13 and Raspberry Pi OS Trixie ship a recent enough version. On an older Podman, on Docker, or on a host without systemd, see [Alternative: Compose (Podman or Docker)](#alternative-compose-podman-or-docker).
 
 ### System Configuration
 
-1. **Enable privileged port binding** (required for DNS port 53):
-   By default, rootless Podman doesn't allow exposing a privileged port (<1024). Unless you are happy to use an unconventional DNS port to avoid an error, run:
+1. **Allow binding port 53.** Rootless Podman cannot publish ports below 1024 by default. Allow it from port 53 up:
 
 ```bash
 echo "net.ipv4.ip_unprivileged_port_start=53" | sudo tee /etc/sysctl.d/20-dns-privileged-port.conf
-```
-
-2. **Apply changes**
-
-```bash
 sudo sysctl --system
 ```
 
-3. **Enable lingering**, so that the service starts at boot and keeps running after you log out:
+2. **Enable lingering**, so that the service starts at boot and keeps running after you log out:
 
 ```bash
 sudo loginctl enable-linger $USER
@@ -61,8 +55,7 @@ mkdir -p ~/.config/containers/systemd
 curl -fsSL -o ~/.config/containers/systemd/aduncrypt.container \
   https://raw.githubusercontent.com/iggstatic/aduncrypt/master/aduncrypt.container
 
-# Let systemd pick it up and start the service. The first start downloads
-# the image, which can take a few minutes
+# Start the service (the first start downloads the image)
 systemctl --user daemon-reload
 systemctl --user start aduncrypt.service
 
@@ -73,13 +66,20 @@ systemctl --user enable --now podman-auto-update.timer
 All settings and data live in `~/.local/share/aduncrypt`. The service creates it on first start and the container puts its default Unbound and DNSCrypt-proxy configs there.
 
 > [!NOTE]
-> Only the entrypoint runs as root inside the container. AdGuard Home, Unbound and DNSCrypt-proxy each run as their own unprivileged user, the Quadlet file drops every capability the entrypoint does not need, and the image's filesystem is mounted read-only apart from the volumes. As part of this the entrypoint changes the owner of `~/.local/share/aduncrypt/conf` and `~/.local/share/aduncrypt/work` to the container's `adguard` user. Under rootless Podman that shows up on the host as one of your sub-UIDs. Use `podman unshare ls -l ~/.local/share/aduncrypt` or `podman unshare chown -R root:root ~/.local/share/aduncrypt` if you need to edit the files directly (`root` inside `podman unshare` is your own user).
+> Only the entrypoint runs as root inside the container. AdGuard Home, Unbound and DNSCrypt-proxy each run as their own unprivileged user, the Quadlet file drops every capability the entrypoint does not need, and the image's filesystem is mounted read-only apart from the volumes.
 
 ### Initial Setup
 
 1. **Access AdGuard Home** at `http://<host-ip>:3000`, replacing `<host-ip>` with `localhost` if you’re running AdUnCrypt locally
 2. **Follow the setup wizard** - when asked which interface to listen on, keep **All interfaces**
-3. **Close port 3000**, which only the wizard uses: delete the `PublishPort=3000:3000/tcp` line from `~/.config/containers/systemd/aduncrypt.container`, then run `systemctl --user daemon-reload` and `systemctl --user restart aduncrypt.service`
+3. **Close port 3000**, which only the wizard uses, by removing its `PublishPort=` line from the Quadlet file and restarting the service:
+
+```bash
+# Delete the two lines that mention port 3000
+sed -i '/3000/d' ~/.config/containers/systemd/aduncrypt.container
+systemctl --user daemon-reload
+systemctl --user restart aduncrypt.service
+```
 
 ### Configure AdGuard Home
 
@@ -100,7 +100,7 @@ All settings and data live in `~/.local/share/aduncrypt`. The service creates it
 
 ### Host System DNS Configuration
 
-Point the host itself at AdGuard Home. How depends on which service manages `/etc/resolv.conf`, which its first line tells you:
+Point the host itself at AdGuard Home. The steps depend on which service manages `/etc/resolv.conf`. Its first line says which:
 
 ```bash
 head -1 /etc/resolv.conf
@@ -137,7 +137,7 @@ sudo ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf
 
 Add `static domain_name_servers=127.0.0.1` to `/etc/dhcpcd.conf` and reboot.
 
-#### Verify
+#### Check the host resolver
 
 Whichever path you took, `/etc/resolv.conf` should now contain only `nameserver 127.0.0.1`, and a lookup should succeed through it:
 
@@ -146,7 +146,38 @@ cat /etc/resolv.conf
 dig google.com
 ```
 
-### Alternative: Docker or Compose
+### Check the service
+
+```bash
+# Check service status
+systemctl --user status aduncrypt.service
+
+# Check container is running
+podman ps
+
+# View container logs
+podman logs aduncrypt
+
+# Test DNS resolution
+dig @127.0.0.1 google.com
+
+# Test DNSSEC validation: a signed domain must return the "ad" flag,
+# a badly signed one must return "status: SERVFAIL" with no answer
+dig @127.0.0.1 cloudflare.com +dnssec | grep flags
+dig @127.0.0.1 dnssec-failed.org | grep status
+
+# Check the root trust anchor: the root zone is signed with key 38696 from
+# October 2026, so that tag must be listed (the container logs it at start)
+podman exec aduncrypt grep -o 'id = [0-9]*' /var/lib/unbound/root.key
+
+# Test auto-update capability
+podman auto-update --dry-run
+
+# Monitor systemd logs
+journalctl --user-unit=aduncrypt.service -b
+```
+
+### Alternative: Compose (Podman or Docker)
 
 The repo also has a compose file, for Docker, for a Podman older than 4.4 and for hosts without systemd. It runs the same image, but keeps everything beside `compose.yaml` in the clone instead of in `~/.local/share/aduncrypt`. Install `git` and `podman-compose` (or Docker), then:
 
@@ -168,38 +199,7 @@ The compose file works unchanged with `docker compose`, and the port 53 sysctl s
 
 </details>
 
-### Verify everything is working
-
-```bash
-# Check service status
-systemctl --user status aduncrypt.service
-
-# Check container is running
-podman ps
-
-# View container logs
-podman logs -f aduncrypt
-
-# Test DNS resolution
-dig @127.0.0.1 google.com
-
-# Test DNSSEC validation: a signed domain must return the "ad" flag,
-# a badly signed one must return "status: SERVFAIL" with no answer
-dig @127.0.0.1 cloudflare.com +dnssec | grep flags
-dig @127.0.0.1 dnssec-failed.org | grep status
-
-# Check the root trust anchor: the root zone is signed with key 38696 from
-# October 2026, so that tag must be listed (the container logs it at start)
-podman exec aduncrypt grep -o 'id = [0-9]*' /var/lib/unbound/root.key
-
-# Test auto-update capability
-podman auto-update --dry-run
-
-# Monitor systemd logs
-journalctl --user-unit=aduncrypt.service -b
-```
-
-## 🧪 Verification
+## 🧪 Online DNS tests
 
 Test your DNS setup with these tools:
 
@@ -226,8 +226,8 @@ The following ports are not published by default. Add them to `~/.config/contain
 | Port | Protocol | Service       | Description                   |
 | ---- | -------- | ------------- | ----------------------------- |
 | 443  | TCP/UDP  | HTTPS         | AdGuard Home web panel HTTPS  |
-| 784  | UDP      | DNS-over-QUIC | Modern encrypted DNS protocol |
 | 853  | TCP      | DNS-over-TLS  | Encrypted DNS over TLS        |
+| 853  | UDP      | DNS-over-QUIC | Encrypted DNS over QUIC       |
 | 67   | UDP      | DHCP Server   | Dynamic IP assignment         |
 | 68   | UDP      | DHCP Client   | DHCP client responses         |
 
@@ -242,7 +242,9 @@ Unbound forwards all queries to `dnscrypt-proxy`, which is configured to use Clo
 - **`conf`** - AdGuard Home configuration
 - **`work`** - AdGuard Home data
 
-Edit the Unbound or DNSCrypt-proxy config and restart the service with `systemctl --user restart aduncrypt.service` to apply it.
+Edit the Unbound or DNSCrypt-proxy config and restart the service with `systemctl --user restart aduncrypt.service` to apply it. Both files belong to your user and can be edited directly.
+
+`conf` and `work` belong to the container's `adguard` user instead, which shows up on the host as one of your sub-UIDs. Use `podman unshare ls -l ~/.local/share/aduncrypt` to look inside, or `podman unshare chown -R root:root ~/.local/share/aduncrypt` if you need to edit those files (`root` inside `podman unshare` is your own user).
 
 > [!NOTE]
 > The container writes its default `unbound.conf` and `dnscrypt-proxy.toml` only when the file does not exist, and never touches them afterwards. Improvements to the defaults in later releases therefore do not reach an existing install. To take them, compare your file with the one in this repo, or delete it and restart the service to get the current default.

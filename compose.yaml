@@ -40,7 +40,8 @@ services:
       - 3000:3000/tcp # AdGuard Home setup wizard, not needed after setup
       #- 443:443/tcp # AdGuard Home HTTPS
       #- 443:443/udp # AdGuard Home HTTPS
-      #- 853:853/tcp # AdGuard Home DNS-over-TLS/QUIC
+      #- 853:853/tcp # AdGuard Home DNS-over-TLS
+      #- 853:853/udp # AdGuard Home DNS-over-QUIC
       #- 67:67/udp # AdGuard Home DHCP (server)
       #- 68:68/udp # AdGuard Home DHCP (client)
 
