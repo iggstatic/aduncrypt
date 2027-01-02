@@ -28,7 +28,7 @@ services:
     volumes:
       - "./adguard/opt-adguard-work:/opt/adguardhome/work"
       - "./adguard/opt-adguard-conf:/opt/adguardhome/conf"
-      - "./unbound/unbound.conf:/opt/unbound/unbound.conf"
+      - "./unbound:/opt/unbound"
       - "./dnscrypt:/opt/dnscrypt"
       # DNSSEC root trust anchor and cached dnscrypt-proxy resolver lists
       - "aduncrypt-unbound:/var/lib/unbound"
