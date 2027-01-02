@@ -148,7 +148,7 @@ dig google.com
 
 ### Alternative: Docker or Compose
 
-The repo also has a compose file, for Docker, for a Podman older than 4.4 and for hosts without systemd. It runs the same image, but keeps everything beside `compose.yml` in the clone instead of in `~/.local/share/aduncrypt`. Install `git` and `podman-compose` (or Docker), then:
+The repo also has a compose file, for Docker, for a Podman older than 4.4 and for hosts without systemd. It runs the same image, but keeps everything beside `compose.yaml` in the clone instead of in `~/.local/share/aduncrypt`. Install `git` and `podman-compose` (or Docker), then:
 
 ```bash
 git clone https://github.com/iggstatic/aduncrypt.git
@@ -156,7 +156,7 @@ cd aduncrypt
 podman-compose up -d
 ```
 
-The rest of the setup is the same. To close port 3000 afterwards, comment it out in `compose.yml` and run `podman-compose up -d` again.
+The rest of the setup is the same. To close port 3000 afterwards, comment it out in `compose.yaml` and run `podman-compose up -d` again.
 
 > [!NOTE]
 > Under rootless Podman a compose container needs a manual `podman-compose up -d` after a reboot. Compose also does not restart a container that only fails its healthcheck (the Quadlet file does, via `HealthOnFailure=kill`); the entrypoint restarts the whole stack if any service exits, which covers the common failures.
@@ -221,7 +221,7 @@ Test your DNS setup with these tools:
 
 ### Optional Ports
 
-The following ports are not published by default. Add them to `~/.config/containers/systemd/aduncrypt.container` with `PublishPort=` lines as needed, or uncomment them in `compose.yml`:
+The following ports are not published by default. Add them to `~/.config/containers/systemd/aduncrypt.container` with `PublishPort=` lines as needed, or uncomment them in `compose.yaml`:
 
 | Port | Protocol | Service       | Description                   |
 | ---- | -------- | ------------- | ----------------------------- |
@@ -231,7 +231,7 @@ The following ports are not published by default. Add them to `~/.config/contain
 | 67   | UDP      | DHCP Server   | Dynamic IP assignment         |
 | 68   | UDP      | DHCP Client   | DHCP client responses         |
 
-The DHCP server also needs raw sockets. Add `NET_RAW` to `AddCapability=` in the Quadlet file (or uncomment it under `cap_add` in `compose.yml`) and the entrypoint passes it on to AdGuard Home.
+The DHCP server also needs raw sockets. Add `NET_RAW` to `AddCapability=` in the Quadlet file (or uncomment it under `cap_add` in `compose.yaml`) and the entrypoint passes it on to AdGuard Home.
 
 ## 🔧 Customization
 

@@ -57,7 +57,7 @@ routes = [
 ]
 
 # ODoH (Oblivious DoH) servers and relays. The downloaded lists are cached
-# under /var/cache/dnscrypt-proxy, which compose.yml and the Quadlet file
+# under /var/cache/dnscrypt-proxy, which compose.yaml and the Quadlet file
 # keep in a named volume so a restart does not depend on reaching GitHub.
 [sources]
   [sources.'odoh-servers']
