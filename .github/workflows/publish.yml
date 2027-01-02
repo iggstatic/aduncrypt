@@ -101,7 +101,7 @@ jobs:
           AGH_PASS: ci-only-password
         run: |
           set -euo pipefail
-          # Same restrictions as compose.yml: no root services, minimal capabilities
+          # Same restrictions as compose.yaml: no root services, minimal capabilities
           docker run -d --name aduncrypt-test --platform linux/amd64 \
             --cap-drop ALL \
             --cap-add NET_BIND_SERVICE --cap-add CHOWN --cap-add FOWNER \

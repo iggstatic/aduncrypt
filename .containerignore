@@ -1,6 +1,6 @@
 # Build files
 Containerfile
-compose.yml
+compose.yaml
 .containerignore
 *.container
 
