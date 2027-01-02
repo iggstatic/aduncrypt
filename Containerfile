@@ -5,11 +5,14 @@ ARG TARGETARCH
 ARG TARGETVARIANT
 
 # Install packages, create directories, download files, and set permissions
+# AdGuard Home names its 32-bit arm files with a variant (armv7) and all others
+# without (amd64, arm64). Podman sets v8 on arm64, so drop it unless on arm.
 RUN apk --no-cache add ca-certificates tzdata tini unbound dnscrypt-proxy drill su-exec setpriv \
     && addgroup -S adguard \
     && adduser -S -D -H -h /opt/adguardhome -s /sbin/nologin -G adguard -g "AdGuard Home user" adguard \
     && mkdir -p /opt/adguardhome/conf /opt/adguardhome/work /var/lib/unbound /opt/unbound /opt/dnscrypt \
     && cd /tmp \
+    && if [ "${TARGETARCH}" != arm ]; then TARGETVARIANT=; fi \
     && AGH_TAR=AdGuardHome_linux_${TARGETARCH}${TARGETVARIANT}.tar.gz \
     && wget https://github.com/AdguardTeam/AdGuardHome/releases/download/${AGH_VER}/${AGH_TAR} \
     && wget https://github.com/AdguardTeam/AdGuardHome/releases/download/${AGH_VER}/checksums.txt \
