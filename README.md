@@ -16,17 +16,19 @@ A containerized DNS privacy solution combining [AdGuard Home](https://github.com
 - **DNS caching and DNSSEC validation** via [Unbound](https://nlnetlabs.nl/projects/unbound/about/), with the root trust anchor kept up to date automatically (RFC 5011)
 - **Encrypted DNS** through DNSCrypt-proxy with ODoH ([Oblivious DNS-over-HTTPS](https://github.com/DNSCrypt/dnscrypt-proxy/wiki/Oblivious-DoH))
 - **Anonymized routing** through relay servers so the upstream resolver never sees your IP address
-- **Ready-to-deploy** with Podman/Docker Compose
+- **Ready-to-deploy** as a systemd service with Podman Quadlet, or with Docker/Podman Compose
 
 ## 🚀 Quick Start
 
 ### Prerequisites
 
-Install `dig` for testing, git for cloning this repo, Podman and Podman Compose:
+Install Podman, plus `curl` to fetch the service file and `dig` for testing:
 
 ```bash
-sudo apt install dnsutils git podman podman-compose
+sudo apt install dnsutils curl podman
 ```
+
+AdUnCrypt runs as a systemd user service through [Podman Quadlet](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html), which needs Podman 4.4 or later (`podman --version`). Debian 13 and Raspberry Pi OS Trixie ship a recent enough version. On an older Podman, on Docker, or on a host without systemd, see [Alternative: Docker or Compose](#alternative-docker-or-compose).
 
 ### System Configuration
 
@@ -43,30 +45,41 @@ echo "net.ipv4.ip_unprivileged_port_start=53" | sudo tee /etc/sysctl.d/20-dns-pr
 sudo sysctl --system
 ```
 
-<details>
-<summary><b>Using Docker instead?</b></summary>
+3. **Enable lingering**, so that the service starts at boot and keeps running after you log out:
 
-The compose file works unchanged with `docker compose`, and the port 53 sysctl step above is not needed on rootful Docker. Rootful Docker runs container root as real host root, though. Prefer [rootless Docker](https://docs.docker.com/engine/security/rootless/) or enable [`userns-remap`](https://docs.docker.com/engine/security/userns-remap/) so the container gets the same user-namespace isolation rootless Podman provides by default.
-
-</details>
-
-> [!NOTE]
-> Only the entrypoint runs as root inside the container. AdGuard Home, Unbound and DNSCrypt-proxy each run as their own unprivileged user, the compose file drops every capability the entrypoint does not need, and the image's filesystem is mounted read-only apart from the volumes. As part of this the entrypoint changes the owner of `adguard/opt-adguard-conf` and `adguard/opt-adguard-work` to the container's `adguard` user. Under rootless Podman that shows up on the host as one of your sub-UIDs. Use `podman unshare ls -l adguard` or `podman unshare chown -R $(id -u) adguard` if you need to edit the files directly.
+```bash
+sudo loginctl enable-linger $USER
+```
 
 ### Deployment
 
-Download this repo and spin up a container:
+Install the Quadlet file and start the service:
 
 ```bash
-git clone https://github.com/iggstatic/aduncrypt.git
-cd aduncrypt
-podman-compose up -d
+# Install the Quadlet file
+mkdir -p ~/.config/containers/systemd
+curl -fsSL -o ~/.config/containers/systemd/aduncrypt.container \
+  https://raw.githubusercontent.com/iggstatic/aduncrypt/master/aduncrypt.container
+
+# Let systemd pick it up and start the service. The first start downloads
+# the image, which can take a few minutes
+systemctl --user daemon-reload
+systemctl --user start aduncrypt.service
+
+# Enable auto-updates
+systemctl --user enable --now podman-auto-update.timer
 ```
+
+All settings and data live in `~/.local/share/aduncrypt`. The service creates it on first start and the container puts its default Unbound and DNSCrypt-proxy configs there.
+
+> [!NOTE]
+> Only the entrypoint runs as root inside the container. AdGuard Home, Unbound and DNSCrypt-proxy each run as their own unprivileged user, the Quadlet file drops every capability the entrypoint does not need, and the image's filesystem is mounted read-only apart from the volumes. As part of this the entrypoint changes the owner of `~/.local/share/aduncrypt/conf` and `~/.local/share/aduncrypt/work` to the container's `adguard` user. Under rootless Podman that shows up on the host as one of your sub-UIDs. Use `podman unshare ls -l ~/.local/share/aduncrypt` or `podman unshare chown -R root:root ~/.local/share/aduncrypt` if you need to edit the files directly (`root` inside `podman unshare` is your own user).
 
 ### Initial Setup
 
 1. **Access AdGuard Home** at `http://<host-ip>:3000`, replacing `<host-ip>` with `localhost` if you’re running AdUnCrypt locally
 2. **Follow the setup wizard** - when asked which interface to listen on, keep **All interfaces**
+3. **Close port 3000**, which only the wizard uses: delete the `PublishPort=3000:3000/tcp` line from `~/.config/containers/systemd/aduncrypt.container`, then run `systemctl --user daemon-reload` and `systemctl --user restart aduncrypt.service`
 
 ### Configure AdGuard Home
 
@@ -133,53 +146,32 @@ cat /etc/resolv.conf
 dig google.com
 ```
 
-### Enable Auto-Start (Optional)
+### Alternative: Docker or Compose
 
-After completing initial setup, switch to the systemd deployment using Podman Quadlet (needs podman version >= 4.4).
-
-> [!IMPORTANT]
-> The provided Quadlet container file assumes that the AdUnCrypt project directory is located in your home folder, i.e. `~/aduncrypt/`. If you cloned it elsewhere, update all volume paths in `aduncrypt.container` accordingly — for example, replace `%h/aduncrypt/...` with the absolute path to your local copy.
+The repo also has a compose file, for Docker, for a Podman older than 4.4 and for hosts without systemd. It runs the same image, but keeps everything beside `compose.yml` in the clone instead of in `~/.local/share/aduncrypt`. Install `git` and `podman-compose` (or Docker), then:
 
 ```bash
-# Stop compose (no longer needed)
-podman-compose down
-
-# Create systemd directory
-mkdir -p ~/.config/containers/systemd
-
-# Copy the quadlet container file to the systemd directory
-cp aduncrypt.container ~/.config/containers/systemd/aduncrypt.container
-
-# Reload systemd to recognize the new quadlet
-systemctl --user daemon-reload
-
-# Start the service
-systemctl --user start aduncrypt.service
-
-# Enable lingering for auto-start on boot
-sudo loginctl enable-linger $USER
-
-# Enable auto-updates
-systemctl --user enable --now podman-auto-update.timer
-```
-
-### Alternative: Keep Using Compose
-
-If you prefer manual management:
-
-```bash
-# Just restart when needed
+git clone https://github.com/iggstatic/aduncrypt.git
+cd aduncrypt
 podman-compose up -d
 ```
 
-> [!NOTE]  
-> Manual restart required after system reboot. Compose also does not restart a container that only fails its healthcheck (the Quadlet file does, via `HealthOnFailure=kill`); the entrypoint restarts the whole stack if any service exits, which covers the common failures.
+The rest of the setup is the same. To close port 3000 afterwards, comment it out in `compose.yml` and run `podman-compose up -d` again.
+
+> [!NOTE]
+> Under rootless Podman a compose container needs a manual `podman-compose up -d` after a reboot. Compose also does not restart a container that only fails its healthcheck (the Quadlet file does, via `HealthOnFailure=kill`); the entrypoint restarts the whole stack if any service exits, which covers the common failures.
+
+<details>
+<summary><b>Using Docker?</b></summary>
+
+The compose file works unchanged with `docker compose`, and the port 53 sysctl step is not needed on rootful Docker. Rootful Docker runs container root as real host root, though. Prefer [rootless Docker](https://docs.docker.com/engine/security/rootless/) or enable [`userns-remap`](https://docs.docker.com/engine/security/userns-remap/) so the container gets the same user-namespace isolation rootless Podman provides by default.
+
+</details>
 
 ### Verify everything is working
 
 ```bash
-
-# Check service status (if using Quadlet)
+# Check service status
 systemctl --user status aduncrypt.service
 
 # Check container is running
@@ -203,7 +195,7 @@ podman exec aduncrypt grep -o 'id = [0-9]*' /var/lib/unbound/root.key
 # Test auto-update capability
 podman auto-update --dry-run
 
-# Monitor systemd logs (if using Quadlet)
+# Monitor systemd logs
 journalctl --user-unit=aduncrypt.service -b
 ```
 
@@ -227,12 +219,9 @@ Test your DNS setup with these tools:
 | 5053 | TCP/UDP  | Internal | Unbound DNS resolver                    |
 | 5353 | TCP/UDP  | Internal | DNSCrypt-proxy                          |
 
-> [!NOTE]  
-> The Quadlet container doesn't expose port 3000. Complete the initial AdGuard Home setup using the compose method first, then switch to quadlet for production deployment.
-
 ### Optional Ports
 
-The following ports are commented out in `compose.yml` but can be enabled as needed. For quadlet users, add them to your `aduncrypt.container` file using `PublishPort=` directives:
+The following ports are not published by default. Add them to `~/.config/containers/systemd/aduncrypt.container` with `PublishPort=` lines as needed, or uncomment them in `compose.yml`:
 
 | Port | Protocol | Service       | Description                   |
 | ---- | -------- | ------------- | ----------------------------- |
@@ -242,18 +231,25 @@ The following ports are commented out in `compose.yml` but can be enabled as nee
 | 67   | UDP      | DHCP Server   | Dynamic IP assignment         |
 | 68   | UDP      | DHCP Client   | DHCP client responses         |
 
-The DHCP server also needs raw sockets. Uncomment `NET_RAW` under `cap_add` in `compose.yml` (or add it to `AddCapability=` in the Quadlet file) and the entrypoint passes it on to AdGuard Home.
+The DHCP server also needs raw sockets. Add `NET_RAW` to `AddCapability=` in the Quadlet file (or uncomment it under `cap_add` in `compose.yml`) and the entrypoint passes it on to AdGuard Home.
 
 ## 🔧 Customization
 
-Unbound forwards all queries to `dnscrypt-proxy`, which is configured to use Cloudflare's and crypto.sx's [Oblivious DNS-over-HTTPS](https://github.com/DNSCrypt/dnscrypt-proxy/wiki/Oblivious-DoH) targets via public ODoH relays. To use a different ODoH server or relay, edit `server_names` and `routes` in `dnscrypt/dnscrypt-proxy.toml`. To forward straight to a public DNS-over-TLS resolver instead, see the commented examples in the `forward-zone` section of `unbound/unbound.conf`. All configuration files are mounted as volumes for easy customization:
+Unbound forwards all queries to `dnscrypt-proxy`, which is configured to use Cloudflare's and crypto.sx's [Oblivious DNS-over-HTTPS](https://github.com/DNSCrypt/dnscrypt-proxy/wiki/Oblivious-DoH) targets via public ODoH relays. All settings are in `~/.local/share/aduncrypt`:
 
-- **`unbound/unbound.conf`** - Unbound DNS resolver settings
-- **`dnscrypt/dnscrypt-proxy.toml`** - DNSCrypt-proxy configuration
-- **`adguard/opt-adguard-conf`** - AdGuard Home configuration
-- **`adguard/opt-adguard-work`** - AdGuard Home data
+- **`unbound/unbound.conf`** - Unbound DNS resolver settings. To forward straight to a public DNS-over-TLS resolver instead of DNSCrypt-proxy, see the commented examples in the `forward-zone` section.
+- **`dnscrypt/dnscrypt-proxy.toml`** - DNSCrypt-proxy configuration. To use a different ODoH server or relay, edit `server_names` and `routes`.
+- **`conf`** - AdGuard Home configuration
+- **`work`** - AdGuard Home data
 
-You have full control to adjust the configuration as you see fit.
+Edit the Unbound or DNSCrypt-proxy config and restart the service with `systemctl --user restart aduncrypt.service` to apply it.
+
+> [!NOTE]
+> The container writes its default `unbound.conf` and `dnscrypt-proxy.toml` only when the file does not exist, and never touches them afterwards. Improvements to the defaults in later releases therefore do not reach an existing install. To take them, compare your file with the one in this repo, or delete it and restart the service to get the current default.
+
+The Quadlet file hardcodes `~/.local/share`. If you set `XDG_DATA_HOME` to something else, change the paths in it to match.
+
+Under compose the same files and directories live in the clone instead: `unbound/unbound.conf`, `dnscrypt/dnscrypt-proxy.toml`, `adguard/opt-adguard-conf` and `adguard/opt-adguard-work`. Edit them there and run `podman-compose restart`.
 
 ## 📝 Attribution
 

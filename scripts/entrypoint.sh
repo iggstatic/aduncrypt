@@ -9,6 +9,17 @@ if setpriv --inh-caps +net_raw true 2>/dev/null; then
   AGH_CAPS="$AGH_CAPS,+net_raw"
 fi
 
+# The Unbound and DNSCrypt-proxy configs live on a volume so they can be
+# edited from the host. Install the default on first start and leave an
+# existing file alone, even if a newer image ships a different default.
+seed() {
+  [ -e "$2" ] && return
+  echo "Installing the default $2..."
+  cp "$1" "$2"
+}
+seed /opt/defaults/unbound.conf /opt/unbound/unbound.conf
+seed /opt/defaults/dnscrypt-proxy.toml /opt/dnscrypt/dnscrypt-proxy.toml
+
 # Give each service its directories. Only walk a tree when its top level is
 # owned by someone else (first start, or files edited from the host), so a
 # large AdGuard Home query log does not slow down every restart.

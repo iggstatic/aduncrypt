@@ -9,10 +9,11 @@ Image=ghcr.io/iggstatic/aduncrypt:latest
 ContainerName=aduncrypt
 AutoUpdate=registry
 
-Volume=%h/aduncrypt/adguard/opt-adguard-work:/opt/adguardhome/work
-Volume=%h/aduncrypt/adguard/opt-adguard-conf:/opt/adguardhome/conf
-Volume=%h/aduncrypt/unbound/unbound.conf:/opt/unbound/unbound.conf
-Volume=%h/aduncrypt/dnscrypt:/opt/dnscrypt
+# Settings and data. ExecStartPre below creates the directories.
+Volume=%h/.local/share/aduncrypt/work:/opt/adguardhome/work
+Volume=%h/.local/share/aduncrypt/conf:/opt/adguardhome/conf
+Volume=%h/.local/share/aduncrypt/unbound:/opt/unbound
+Volume=%h/.local/share/aduncrypt/dnscrypt:/opt/dnscrypt
 Volume=aduncrypt-unbound:/var/lib/unbound
 Volume=aduncrypt-dnscrypt-cache:/var/cache/dnscrypt-proxy
 
@@ -32,8 +33,11 @@ ReadOnly=true
 PublishPort=53:53/tcp
 PublishPort=53:53/udp
 PublishPort=80:80/tcp
+# AdGuard Home setup wizard. Remove this line once the setup is done.
+PublishPort=3000:3000/tcp
 
 [Service]
+ExecStartPre=mkdir -p %h/.local/share/aduncrypt/work %h/.local/share/aduncrypt/conf %h/.local/share/aduncrypt/unbound %h/.local/share/aduncrypt/dnscrypt
 Restart=always
 TimeoutStartSec=900
 

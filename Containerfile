@@ -18,9 +18,8 @@ RUN apk --no-cache add ca-certificates tzdata tini unbound dnscrypt-proxy drill 
     && chown -R adguard:adguard /opt/adguardhome \
     && rm -rf /tmp/*
 
-# Copy files
-COPY unbound/unbound.conf /opt/unbound/unbound.conf
-COPY dnscrypt/dnscrypt-proxy.toml /opt/dnscrypt/dnscrypt-proxy.toml
+# Default configs, installed by the entrypoint on first start
+COPY unbound/unbound.conf dnscrypt/dnscrypt-proxy.toml /opt/defaults/
 COPY scripts/ /opt/scripts/
 
 WORKDIR /opt
